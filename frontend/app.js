@@ -373,7 +373,7 @@ function bindOptimize() {
     st.textContent = "Uploading...";
     try {
       const fd = new FormData(); fd.append("file", file); fd.append("title", file.name);
-      const res = await fetch("/api/resumes/upload", { method: "POST", headers: { Authorization: "Bearer " + state.token }, body: fd });
+      const res = await fetch(API + "/api/resumes/upload", { method: "POST", headers: { Authorization: "Bearer " + state.token }, body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Upload failed");
       state.resumes.unshift({ id: data.id, title: data.title });
@@ -499,7 +499,7 @@ function switchResultTab(tab) {
 
 async function downloadExport(id, format, kind = "tailored") {
   try {
-    const res = await fetch(`/api/export/${id}/${format}?kind=${kind}`, { headers: { Authorization: "Bearer " + state.token } });
+    const res = await fetch(API + `/api/export/${id}/${format}?kind=${kind}`, { headers: { Authorization: "Bearer " + state.token } });
     if (!res.ok) throw new Error("Export failed");
     const blob = await res.blob();
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = `resume_${id}.${format}`;
@@ -553,7 +553,7 @@ function bindResumes() {
     try {
       if (file) {
         const fd = new FormData(); fd.append("file", file); fd.append("title", title || file.name);
-        const res = await fetch("/api/resumes/upload", { method: "POST", headers: { Authorization: "Bearer " + state.token }, body: fd });
+        const res = await fetch(API + "/api/resumes/upload", { method: "POST", headers: { Authorization: "Bearer " + state.token }, body: fd });
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Upload failed");
         toast("Resume uploaded", "success");

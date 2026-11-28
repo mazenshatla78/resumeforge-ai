@@ -1,3 +1,5 @@
+# Netlify Configuration for ResumeForge AI Frontend
+
 [build]
   publish = "frontend"
   command = ""
@@ -11,13 +13,15 @@
 # 2. Proxy /api/* requests directly to your Render backend (avoids CORS & env var issues)
 [[redirects]]
   from = "/api/*"
-  to = "https://onrender.com"
+  to = "https://resumeforge-ai-frcx.onrender.com/api/:splat"
   status = 200
   force = true
-  
 
 # 3. SPA fallback for frontend routes
 [[redirects]]
   from = "/*"
   to = "/index.html"
   status = 200
+
+[build.environment]
+  API_BASE_URL = "https://resumeforge-ai-frcx.onrender.com"
