@@ -21,7 +21,12 @@ if _db_url.startswith("sqlite:///"):
 
 _connect_args = {"check_same_thread": False} if _db_url.startswith("sqlite") else {}
 
-engine = create_engine(_db_url, connect_args=_connect_args)
+# Supabase (and most hosted PostgreSQL) requires SSL
+if _db_url.startswith("postgresql"):
+    _connect_args["sslmode"] = "require"
+    _connect_args["connect_timeout"] = 10
+
+engine = create_engine(_db_url, connect_args=_connect_args, pool_pre_ping=True)
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 Base = declarative_base()
 
