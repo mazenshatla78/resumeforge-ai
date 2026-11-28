@@ -25,3 +25,4 @@
 
 [build.environment]
   API_BASE_URL = "https://resumeforge-ai-frcx.onrender.com"
+  MISE_PYTHON_GITHUB_ATTESTATIONS = "false"
