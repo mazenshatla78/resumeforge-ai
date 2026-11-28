@@ -1,4 +1,3 @@
-import bcrypt
 import jwt
 from datetime import datetime, timedelta
 from argon2 import PasswordHasher
@@ -6,6 +5,14 @@ from argon2.exceptions import VerifyMismatchError
 from backend.config import JWT_SECRET, JWT_ALGORITHM, JWT_EXPIRE_MINUTES
 
 _ph = PasswordHasher()  # Argon2id by default
+
+# Optional legacy bcrypt support (for pre-migration password hashes)
+try:
+    import bcrypt as _bcrypt
+    _HAS_BCRYPT = True
+except ImportError:
+    _bcrypt = None
+    _HAS_BCRYPT = False
 
 
 def create_token(user_id: int, email: str) -> str:
@@ -38,10 +45,10 @@ def verify_password(password: str, hashed: str) -> bool:
             return False
         except Exception:
             return False
-    # Legacy bcrypt
-    if hashed.startswith("$2"):
+    # Legacy bcrypt (only if bcrypt is installed)
+    if _HAS_BCRYPT and hashed.startswith("$2"):
         try:
-            return bcrypt.checkpw(password.encode("utf-8"), hashed.encode("utf-8"))
+            return _bcrypt.checkpw(password.encode("utf-8"), hashed.encode("utf-8"))
         except Exception:
             return False
     return False
@@ -53,4 +60,7 @@ def needs_rehash(hashed: str) -> bool:
             return _ph.check_needs_rehash(hashed)
         except Exception:
             return False
-    return True  # bcrypt -> upgrade
+    # bcrypt hash -> needs rehash to argon2 (if bcrypt available)
+    if hashed.startswith("$2"):
+        return True
+    return True  # unknown -> rehash
