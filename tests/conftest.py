@@ -11,6 +11,11 @@ os.environ["ADMIN_BOOTSTRAP_SECRET"] = "test-bootstrap-secret"
 os.environ["RATE_LIMIT_AUTH"] = "1000/minute"
 os.environ["RATE_LIMIT_AI"] = "1000/minute"
 os.environ["ALLOWED_ORIGINS"] = "http://testserver"
+# Disable SMTP in tests (dev mode) so dev_link is returned
+os.environ["SMTP_HOST"] = ""
+os.environ["SMTP_PORT"] = ""
+os.environ["SMTP_USER"] = ""
+os.environ["SMTP_PASSWORD"] = ""
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 

@@ -78,3 +78,16 @@ def test_resend_verification(client, auth_headers):
     headers, info = auth_headers
     r = client.post("/api/auth/request-verification", headers=headers)
     assert r.status_code == 200
+
+
+def test_smtp_failure_no_dev_link_in_prod(monkeypatch):
+    """When SMTP is configured but sending fails, dev_link should NOT be exposed."""
+    import backend.services.email_service as es
+    monkeypatch.setattr(es, "is_configured", lambda: True)
+    monkeypatch.setattr(es, "send_verification_email", lambda to, link: False)
+    from fastapi.testclient import TestClient
+    from backend.main import app
+    c = TestClient(app)
+    r = c.post("/api/auth/register", json={"email": "smtptest3@test.com", "password": "Password123"})
+    assert r.status_code == 200
+    assert "dev_link" not in r.json()

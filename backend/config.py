@@ -25,7 +25,7 @@ RATE_LIMIT_AI = os.getenv("RATE_LIMIT_AI", "10/minute")
 
 # SMTP (optional; if not configured, reset/verify links are logged to console in dev)
 SMTP_HOST = os.getenv("SMTP_HOST", "")
-SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+SMTP_PORT = int(os.getenv("SMTP_PORT", "587") or "587")
 SMTP_USER = os.getenv("SMTP_USER", "")
 SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
 SMTP_FROM = os.getenv("SMTP_FROM", "no-reply@resumeforge.ai")

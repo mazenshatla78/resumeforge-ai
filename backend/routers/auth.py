@@ -84,9 +84,12 @@ def register(request: Request, data: RegisterIn, db: Session = Depends(get_db)):
     except Exception:
         pass
     resp = {"ok": True, "message": "Account created. Please verify your email before logging in.", "email": email}
-    # Expose dev_link when SMTP is not configured OR sending failed
-    if not sent:
+    # Only expose dev_link when SMTP is NOT configured (dev mode)
+    # Never expose verification links in production, even if SMTP fails
+    if not smtp_configured:
         resp["dev_link"] = link
+    elif not sent:
+        resp["message"] = "Account created. Email delivery failed; please request a new verification link."
     return resp
 
 
@@ -103,9 +106,7 @@ def login(request: Request, data: LoginIn, db: Session = Depends(get_db)):
     if not u.email_verified:
         raise HTTPException(403, "Email not verified. Please check your inbox or request a new verification link.")
     if u.mfa_enabled:
-        # issue a short-lived MFA token
-        mfa_token = create_token(u.id, u.email) + ".mfa"
-        # store a marker by reusing JWT with a short expiry via a separate lightweight token
+        # issue a short-lived MFA token via a separate lightweight JWT
         import jwt as _jwt
         mfa_payload = {"sub": str(u.id), "scope": "mfa", "exp": datetime.utcnow() + timedelta(minutes=5)}
         mfa_tok = _jwt.encode(mfa_payload, JWT_SECRET, algorithm=JWT_ALGORITHM)
@@ -185,7 +186,7 @@ def forgot_password(request: Request, data: ForgotIn, db: Session = Depends(get_
         except Exception:
             pass
     resp = {"ok": True, "message": "If the email exists, a reset link has been sent."}
-    if link and not sent:
+    if link and not smtp_configured:
         resp["dev_link"] = link
     return resp
 
@@ -215,20 +216,27 @@ def request_verification(request: Request, user: User = Depends(get_current_user
         raise HTTPException(400, "No email address on this account.")
     if user.email_verified:
         return {"ok": True, "message": "Already verified."}
+    # Invalidate all previous unused verification tokens for this user
+    db.query(EmailVerificationToken).filter(
+        EmailVerificationToken.user_id == user.id,
+        EmailVerificationToken.used == False
+    ).update({"used": True})
     raw = secrets.token_urlsafe(32)
     db.add(EmailVerificationToken(user_id=user.id, token_hash=_hash_token(raw), expires_at=datetime.utcnow() + timedelta(hours=24)))
     db.commit()
     link = f"{APP_BASE_URL}/?verify_token={raw}"
     print(f"[email-verify] {user.email}: {link}")
     sent = False
+    smtp_configured = False
     try:
         from backend.services.email_service import send_verification_email, is_configured
-        if is_configured():
+        smtp_configured = is_configured()
+        if smtp_configured:
             sent = send_verification_email(user.email, link)
     except Exception:
         pass
     resp = {"ok": True, "message": "Verification link sent."}
-    if not sent:
+    if not smtp_configured:
         resp["dev_link"] = link
     return resp
 

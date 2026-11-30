@@ -44,20 +44,26 @@ def init_db():
     Base.metadata.create_all(bind=engine)
     # One-time data migration: mark PRE-EXISTING users as email-verified
     # (accounts created before verification was enforced).
-    # Uses a marker file so it only runs once and doesn't affect new registrations.
-    import os as _os
-    marker = _os.path.join(_os.path.dirname(DATABASE_URL.replace("sqlite:///", "")) if DATABASE_URL.startswith("sqlite") else "/tmp", ".email_verify_migration_done")
-    # Simpler: use a marker file in the app directory
-    marker = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", ".email_verify_migration_done")
-    marker = _os.path.normpath(marker)
-    if not _os.path.exists(marker):
-        try:
-            from sqlalchemy import text
-            with engine.connect() as conn:
+    # Uses a database-based marker (system_settings table) so it persists across
+    # restarts/redeployments and is safe under concurrent startup.
+    # IMPORTANT: This only runs ONCE. After the first run, the marker prevents
+    # re-execution, so newly registered (unverified) users are NOT affected.
+    try:
+        from sqlalchemy import text
+        with engine.connect() as conn:
+            # Check if migration was already applied (database-based marker)
+            result = conn.execute(text("SELECT value FROM system_settings WHERE key = 'email_verify_migration_done'"))
+            row = result.fetchone()
+            if row is None:
+                # Migration not yet run — mark existing unverified users as verified
+                # (these are accounts created before verification was enforced)
                 conn.execute(text("UPDATE users SET email_verified = 1 WHERE email_verified IS NULL OR email_verified = 0"))
+                # Create the marker (INSERT OR IGNORE for concurrency safety)
+                try:
+                    conn.execute(text("INSERT INTO system_settings (key, value) VALUES ('email_verify_migration_done', '1')"))
+                except Exception:
+                    # Another instance may have inserted it; that's fine
+                    pass
                 conn.commit()
-            # Create marker file
-            with open(marker, "w") as f:
-                f.write("done")
-        except Exception:
-            pass  # Ignore if column doesn't exist (fresh DB)
+    except Exception:
+        pass  # Ignore if table/column doesn't exist (fresh DB)
