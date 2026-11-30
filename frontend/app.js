@@ -62,6 +62,16 @@ async function submitAuth(e) {
   if (authMode === "register") payload.name = fd.get("name") || "";
   try {
     const data = await api("/api/auth/" + (authMode === "login" ? "login" : "register"), { method: "POST", body: JSON.stringify(payload) });
+    if (authMode === "register") {
+      // Registration no longer returns a token; verify email first
+      if (data.dev_link) {
+        alert("Account created! Verification link (dev mode): " + data.dev_link);
+      } else {
+        toast("Account created! Please check your email to verify.", "success");
+      }
+      closeAuth();
+      return;
+    }
     if (data.mfa_required) {
       const code = prompt("Enter your 6-digit MFA code:");
       if (!code) { toast("MFA code required", "error"); return; }

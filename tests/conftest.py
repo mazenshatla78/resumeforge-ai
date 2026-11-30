@@ -36,14 +36,28 @@ def client():
 
 @pytest.fixture
 def auth_headers(client):
-    r = client.post("/api/auth/register", json={"email": "user@test.com", "password": "password123", "name": "User"})
+    r = client.post("/api/auth/register", json={"email": "user@test.com", "password": "Password123", "name": "User"})
     assert r.status_code == 200
-    token = r.json()["token"]
-    return {"Authorization": f"Bearer {token}"}, r.json()
+    # Verify email via dev_link
+    dev_link = r.json().get("dev_link", "")
+    if dev_link:
+        token = dev_link.split("verify_token=")[-1]
+        client.post("/api/auth/verify-email", json={"token": token})
+    # Login
+    r2 = client.post("/api/auth/login", json={"email": "user@test.com", "password": "Password123"})
+    assert r2.status_code == 200
+    token = r2.json()["token"]
+    return {"Authorization": f"Bearer {token}"}, r2.json()
 
 
 @pytest.fixture
 def second_user(client):
-    r = client.post("/api/auth/register", json={"email": "other@test.com", "password": "password123", "name": "Other"})
+    r = client.post("/api/auth/register", json={"email": "other@test.com", "password": "Password123", "name": "Other"})
     assert r.status_code == 200
-    return {"Authorization": f"Bearer {r.json()['token']}"}, r.json()
+    dev_link = r.json().get("dev_link", "")
+    if dev_link:
+        token = dev_link.split("verify_token=")[-1]
+        client.post("/api/auth/verify-email", json={"token": token})
+    r2 = client.post("/api/auth/login", json={"email": "other@test.com", "password": "Password123"})
+    assert r2.status_code == 200
+    return {"Authorization": f"Bearer {r2.json()['token']}"}, r2.json()

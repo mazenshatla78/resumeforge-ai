@@ -75,8 +75,14 @@
       const res = await fetch(API + "/api/auth/register", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: fd.get("name"), email: fd.get("email"), password: fd.get("password") }) });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Signup failed");
-      localStorage.setItem("rf_token", data.token);
-      window.location.href = "/";
+      // Registration no longer returns a token; verify email first
+      if (data.dev_link) {
+        const msg = "Account created! Verification link (dev mode): " + data.dev_link;
+        alert(msg);
+      } else {
+        alert("Account created! Please check your email to verify your account before logging in.");
+      }
+      window.location.href = "/login";
     } catch (err) {
       const el = document.getElementById("err"); el.textContent = err.message; el.classList.remove("hidden");
     }

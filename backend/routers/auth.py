@@ -18,6 +18,8 @@ from backend.config import RATE_LIMIT_AUTH
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
 
+import re
+
 class RegisterIn(BaseModel):
     email: str
     password: str
@@ -33,11 +35,25 @@ def _user_out(u: User, token: str):
     return {"id": u.id, "email": u.email, "name": u.name, "plan": u.plan, "token": token}
 
 
+def _validate_password(password: str) -> str | None:
+    """Return an error message if password is weak, else None."""
+    if len(password) < 8:
+        return "Password must be at least 8 characters long."
+    if not re.search(r"[A-Z]", password):
+        return "Password must contain at least one uppercase letter."
+    if not re.search(r"[a-z]", password):
+        return "Password must contain at least one lowercase letter."
+    if not re.search(r"\d", password):
+        return "Password must contain at least one number."
+    return None
+
+
 @router.post("/register")
 @limiter.limit(RATE_LIMIT_AUTH)
 def register(request: Request, data: RegisterIn, db: Session = Depends(get_db)):
-    if len(data.password) < 6:
-        raise HTTPException(400, "Password must be at least 6 characters")
+    pw_error = _validate_password(data.password)
+    if pw_error:
+        raise HTTPException(400, pw_error)
     vr = validate_email(data.email, check_mx=True)
     if vr.status in ("invalid_email", "invalid_domain", "disposable_domain"):
         raise HTTPException(400, vr.message)
@@ -51,8 +67,27 @@ def register(request: Request, data: RegisterIn, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(u)
     audit(db, u, "user.register", "user", u.id, ip=client_ip(request))
-    token = create_token(u.id, u.email)
-    return _user_out(u, token)
+
+    # Send verification email
+    raw = secrets.token_urlsafe(32)
+    db.add(EmailVerificationToken(user_id=u.id, token_hash=_hash_token(raw), expires_at=datetime.utcnow() + timedelta(hours=24)))
+    db.commit()
+    link = f"{APP_BASE_URL}/?verify_token={raw}"
+    print(f"[email-verify] {email}: {link}")
+    sent = False
+    smtp_configured = False
+    try:
+        from backend.services.email_service import send_verification_email, is_configured
+        smtp_configured = is_configured()
+        if smtp_configured:
+            sent = send_verification_email(email, link)
+    except Exception:
+        pass
+    resp = {"ok": True, "message": "Account created. Please verify your email before logging in.", "email": email}
+    # Expose dev_link when SMTP is not configured OR sending failed
+    if not sent:
+        resp["dev_link"] = link
+    return resp
 
 
 @router.post("/login")
@@ -65,6 +100,8 @@ def login(request: Request, data: LoginIn, db: Session = Depends(get_db)):
         raise HTTPException(401, "Invalid email or password")
     if u.is_suspended:
         raise HTTPException(403, "Account suspended")
+    if not u.email_verified:
+        raise HTTPException(403, "Email not verified. Please check your inbox or request a new verification link.")
     if u.mfa_enabled:
         # issue a short-lived MFA token
         mfa_token = create_token(u.id, u.email) + ".mfa"
@@ -130,22 +167,25 @@ def forgot_password(request: Request, data: ForgotIn, db: Session = Depends(get_
     email = data.email.lower().strip()
     u = db.query(User).filter(User.email == email).first()
     # Always respond success to avoid email enumeration
+    link = None
     if u:
         raw = secrets.token_urlsafe(32)
         db.add(PasswordResetToken(user_id=u.id, token_hash=_hash_token(raw), expires_at=datetime.utcnow() + timedelta(hours=1)))
         db.commit()
         link = f"{APP_BASE_URL}/?reset_token={raw}"
-        # Dev-mode: log link (in production, send via SMTP)
         print(f"[password-reset] {email}: {link}")
     sent = False
-    try:
-        from backend.services.email_service import send_password_reset_email, is_configured
-        if is_configured():
-            sent = send_password_reset_email(email, link)
-    except Exception:
-        pass
+    smtp_configured = False
+    if link:
+        try:
+            from backend.services.email_service import send_password_reset_email, is_configured
+            smtp_configured = is_configured()
+            if smtp_configured:
+                sent = send_password_reset_email(email, link)
+        except Exception:
+            pass
     resp = {"ok": True, "message": "If the email exists, a reset link has been sent."}
-    if not sent:
+    if link and not sent:
         resp["dev_link"] = link
     return resp
 
@@ -169,7 +209,10 @@ def reset_password(request: Request, data: ResetIn, db: Session = Depends(get_db
 
 
 @router.post("/request-verification")
-def request_verification(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+@limiter.limit("3/minute")
+def request_verification(request: Request, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    if not user.email:
+        raise HTTPException(400, "No email address on this account.")
     if user.email_verified:
         return {"ok": True, "message": "Already verified."}
     raw = secrets.token_urlsafe(32)
