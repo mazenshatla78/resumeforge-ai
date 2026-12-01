@@ -23,7 +23,7 @@ MAX_TEXT_CHARS = int(os.getenv("MAX_TEXT_CHARS", "50000"))
 RATE_LIMIT_AUTH = os.getenv("RATE_LIMIT_AUTH", "5/minute")
 RATE_LIMIT_AI = os.getenv("RATE_LIMIT_AI", "10/minute")
 
-# SMTP (optional; if not configured, reset/verify links are logged to console in dev)
+# SMTP (optional; if not configured, dev-mode links are returned in API responses ONLY outside production, never logged)
 SMTP_HOST = os.getenv("SMTP_HOST", "")
 SMTP_PORT = int(os.getenv("SMTP_PORT", "587") or "587")
 SMTP_USER = os.getenv("SMTP_USER", "")
@@ -57,3 +57,38 @@ PREMIUM_ANNUAL_PRICE = 149.00
 APP_NAME = "ResumeForge AI"
 APP_VERSION = "1.0.0"
 FRONTEND_DIR = os.path.join(BASE_DIR, "frontend")
+
+# Environment detection (no secrets here; values read from process env only).
+ENVIRONMENT = (os.getenv("ENVIRONMENT") or os.getenv("APP_ENV") or "").lower()
+
+
+def is_production() -> bool:
+    """True when running in a production deployment.
+
+    Never trust request data; only platform/process env. Render sets RENDER=true;
+    Netlify-style names accepted too. Explicit ENVIRONMENT/APP_ENV=production wins.
+    """
+    if ENVIRONMENT in ("production", "prod", "live"):
+        return True
+    if (os.getenv("RENDER") or "").lower() == "true":
+        return True
+    if (os.getenv("APP_ENV") or "").lower() in ("production", "prod", "live"):
+        return True
+    return False
+
+
+def validate_runtime_config() -> list:
+    """Return list of configuration problems (no secret VALUES are returned).
+
+    Non-empty list should block production startup. Names only, never values.
+    """
+    problems = []
+    if not JWT_SECRET:
+        problems.append("JWT_SECRET is not set (required; tokens would be forgeable)")
+    elif is_production() and len(JWT_SECRET) < 32:
+        problems.append("JWT_SECRET is too short for production (use a random secret >= 32 bytes)")
+    if is_production() and not os.getenv("ALLOWED_ORIGINS"):
+        problems.append("ALLOWED_ORIGINS is not set in production")
+    if is_production() and (os.getenv("DATABASE_URL") or "").startswith("sqlite"):
+        problems.append("DATABASE_URL points to local SQLite in production; use PostgreSQL (Supabase Session Pooler)")
+    return problems

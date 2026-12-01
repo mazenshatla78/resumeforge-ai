@@ -7,7 +7,7 @@ from slowapi import _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from backend.rate_limit import limiter
 from backend.database import init_db
-from backend.config import FRONTEND_DIR, ALLOWED_ORIGINS
+from backend.config import FRONTEND_DIR, ALLOWED_ORIGINS, validate_runtime_config, MAX_UPLOAD_BYTES
 from backend.routers import auth, resumes, optimize, billing, export, admin
 
 app = FastAPI(title="ResumeForge AI", version="1.0.0")
@@ -22,6 +22,18 @@ app.add_middleware(
     allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
     allow_headers=["Authorization", "Content-Type", "Accept"],
 )
+
+
+# Request body size limit (defense against oversized payloads).
+MAX_REQUEST_BYTES = int(os.getenv("MAX_REQUEST_BYTES", str(MAX_UPLOAD_BYTES + 1_000_000)))
+
+
+@app.middleware("http")
+async def limit_request_size(request: Request, call_next):
+    cl = request.headers.get("content-length")
+    if cl and cl.isdigit() and int(cl) > MAX_REQUEST_BYTES:
+        return JSONResponse(status_code=413, content={"detail": "Request body too large"})
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -61,6 +73,10 @@ app.include_router(admin.router)
 
 @app.on_event("startup")
 def on_startup():
+    # Fail fast with actionable, secret-free messages if required config is missing.
+    problems = validate_runtime_config()
+    if problems:
+        raise RuntimeError("Invalid configuration: " + "; ".join(problems))
     init_db()
 
 
@@ -110,7 +126,13 @@ if os.path.isdir(FRONTEND_DIR):
 
     @app.get("/{full_path:path}")
     def spa(full_path: str):
-        candidate = os.path.join(FRONTEND_DIR, full_path)
-        if os.path.isfile(candidate):
+        # Prevent path traversal: only serve files inside FRONTEND_DIR.
+        base = os.path.realpath(FRONTEND_DIR)
+        candidate = os.path.realpath(os.path.join(base, full_path))
+        try:
+            inside = os.path.commonpath([base, candidate]) == base
+        except ValueError:
+            inside = False
+        if inside and os.path.isfile(candidate):
             return FileResponse(candidate)
-        return FileResponse(os.path.join(FRONTEND_DIR, "index.html"))
+        return FileResponse(os.path.join(base, "index.html"))

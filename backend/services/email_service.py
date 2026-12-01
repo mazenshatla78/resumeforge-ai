@@ -1,4 +1,4 @@
-"""Email sending service. Uses SMTP when configured; otherwise logs (dev mode)."""
+"""Email sending service. Uses SMTP when configured; otherwise returns False (no link logging)."""
 from __future__ import annotations
 
 import smtplib
@@ -27,8 +27,9 @@ def send_email(to: str, subject: str, body: str, html: str | None = None) -> boo
                 server.login(SMTP_USER, SMTP_PASSWORD)
             server.send_message(msg)
         return True
-    except Exception as e:
-        print(f"[email] failed to send to {to}: {e}")
+    except Exception:
+        # Never log recipient PII, secrets, tokens, links, or exception details.
+        print("[email] send failed")
         return False
 
 

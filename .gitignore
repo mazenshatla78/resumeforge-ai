@@ -5,3 +5,8 @@ __pycache__/
 node_modules/
 .DS_Store
 tests/__pycache__/
+.pytest_cache/
+test.db
+test_ci.db
+*.db-journal
+.email_verify_migration_done

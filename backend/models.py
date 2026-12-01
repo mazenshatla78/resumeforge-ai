@@ -1,5 +1,5 @@
 from datetime import datetime, timedelta
-from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Float, JSON, Boolean
+from sqlalchemy import Column, Integer, String, Text, DateTime, ForeignKey, Float, JSON, Boolean, UniqueConstraint
 from sqlalchemy.orm import relationship
 from backend.database import Base
 
@@ -125,6 +125,8 @@ class WebhookEvent(Base):
     error = Column(Text, nullable=True)
     received_at = Column(DateTime, default=datetime.utcnow)
     processed_at = Column(DateTime, nullable=True)
+    # Idempotency: a provider event can be recorded at most once.
+    __table_args__ = (UniqueConstraint("provider", "event_id", name="uq_webhook_provider_event"),)
 
 
 class AuditLog(Base):
@@ -166,6 +168,16 @@ class SystemSetting(Base):
     value = Column(Text, nullable=False)
     updated_by = Column(Integer, ForeignKey("users.id"), nullable=True)
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class MfaChallenge(Base):
+    __tablename__ = "mfa_challenges"
+    id = Column(Integer, primary_key=True, index=True)
+    user_id = Column(Integer, ForeignKey("users.id"), nullable=False)
+    jti = Column(String(64), nullable=False, unique=True, index=True)
+    used = Column(Boolean, default=False)
+    expires_at = Column(DateTime, nullable=False)
+    created_at = Column(DateTime, default=datetime.utcnow)
 
 
 class AdminBootstrapToken(Base):

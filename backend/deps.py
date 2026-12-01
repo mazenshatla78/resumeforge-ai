@@ -15,10 +15,19 @@ def get_current_user(authorization: str = Header(None), db: Session = Depends(ge
         payload = decode_token(token)
     except Exception:
         raise HTTPException(401, "Invalid or expired token")
+    # Scope validation: only full access tokens are accepted here. Scoped tokens
+    # (e.g. scope="mfa", issued for the MFA challenge step) must NOT be usable as
+    # a general access token. The main access token has no "scope" claim.
+    if payload.get("scope"):
+        raise HTTPException(401, "Invalid token scope")
     user_id = payload.get("sub")
     if not user_id:
         raise HTTPException(401, "Invalid token payload")
-    user = db.query(User).filter(User.id == int(user_id)).first()
+    try:
+        uid = int(user_id)
+    except (ValueError, TypeError):
+        raise HTTPException(401, "Invalid token payload")
+    user = db.query(User).filter(User.id == uid).first()
     if not user:
         raise HTTPException(401, "User not found")
     if user.is_suspended:

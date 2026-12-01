@@ -647,10 +647,9 @@ function viewBilling() {
         <li>✓ Unlimited optimizations</li><li>✓ AI interview prep questions & answers</li><li>✓ PDF & DOCX exports</li><li>✓ Priority support</li>
       </ul>
       <div class="mt-5 flex gap-3 flex-wrap">
-        <button id="demo-upgrade-btn" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-brand-600 to-brand-700 text-white font-semibold hover:shadow-lg transition">Upgrade (demo)</button>
-        <button id="stripe-upgrade-btn" class="px-5 py-2.5 rounded-xl bg-white border border-ink-200 font-semibold hover:bg-ink-50 transition">Pay with Stripe</button>
+        <button id="stripe-upgrade-btn" class="px-5 py-2.5 rounded-xl bg-gradient-to-r from-brand-600 to-brand-700 text-white font-semibold hover:shadow-lg transition">Upgrade with Paddle</button>
       </div>
-      <p class="mt-3 text-xs text-ink-400">Demo upgrade activates Premium instantly (no payment). Configure Paddle/Paymob for real payments.</p>
+      <p class="mt-3 text-xs text-ink-400">Premium is activated after payment is confirmed. Paddle (international) and Paymob (Egypt) available.</p>
     </div>` : `
     <div class="card p-6 text-center">
       <div class="text-4xl mb-2">🎉</div>
@@ -661,15 +660,6 @@ function viewBilling() {
 }
 
 function bindBilling() {
-  const demoBtn = document.getElementById("demo-upgrade-btn");
-  if (demoBtn) demoBtn.addEventListener("click", async () => {
-    try {
-      const data = await api("/api/billing/demo-upgrade", { method: "POST" });
-      state.user.plan = "premium";
-      toast("Upgraded to Premium (demo)", "success");
-      await loadAll(); render();
-    } catch (err) { toast(err.message, "error"); }
-  });
   const stripeBtn = document.getElementById("stripe-upgrade-btn");
   if (stripeBtn) stripeBtn.addEventListener("click", async () => {
     try {

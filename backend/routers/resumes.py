@@ -31,7 +31,7 @@ def create_resume(data: TextIn, user=Depends(get_current_user), db: Session = De
 @router.post("/resumes/upload")
 @limiter.limit("20/minute")
 async def upload_resume(request: Request, file: UploadFile = File(...), title: str = Form(""), user=Depends(get_current_user), db: Session = Depends(get_db)):
-    data = await file.read()
+    data = await file.read(MAX_UPLOAD_BYTES + 1)  # don't slurp arbitrarily large files
     if len(data) > MAX_UPLOAD_BYTES:
         raise HTTPException(413, f"File too large (max {MAX_UPLOAD_BYTES//1024//1024}MB)")
     # content-type / magic-byte validation

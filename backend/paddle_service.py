@@ -57,7 +57,7 @@ def create_checkout(user, plan: str, db) -> dict:
         raise
 
 
-def verify_webhook_signature(raw_body: bytes, signature_header: str) -> bool:
+def verify_webhook_signature(raw_body: bytes, signature_header: str, max_age_seconds: int = 300) -> bool:
     if not PADDLE_WEBHOOK_SECRET or not signature_header:
         return False
     # Paddle-Signature: ts=...;h1=...
@@ -72,7 +72,16 @@ def verify_webhook_signature(raw_body: bytes, signature_header: str) -> bool:
         return False
     signed_payload = f"{ts}:{raw_body.decode('utf-8')}"
     expected = hmac.new(PADDLE_WEBHOOK_SECRET.encode(), signed_payload.encode(), hashlib.sha256).hexdigest()
-    return hmac.compare_digest(expected, h1)
+    if not hmac.compare_digest(expected, h1):
+        return False
+    # Replay protection: reject signatures with a stale timestamp.
+    try:
+        import time
+        if abs(time.time() - int(ts)) > max_age_seconds:
+            return False
+    except (ValueError, TypeError):
+        return False
+    return True
 
 
 def parse_webhook_event(raw_body: bytes) -> dict:

@@ -31,7 +31,7 @@ def bootstrap(request: Request, data: BootstrapIn, db: Session = Depends(get_db)
     # If any admin exists, bootstrap is disabled
     if db.query(User).filter(User.role == "admin").first():
         raise HTTPException(403, "Admin bootstrap already completed")
-    if not ADMIN_BOOTSTRAP_SECRET or data.secret != ADMIN_BOOTSTRAP_SECRET:
+    if not ADMIN_BOOTSTRAP_SECRET or not secrets.compare_digest(data.secret, ADMIN_BOOTSTRAP_SECRET):
         raise HTTPException(403, "Invalid bootstrap secret")
     if len(data.password) < 8:
         raise HTTPException(400, "Password must be at least 8 characters")
