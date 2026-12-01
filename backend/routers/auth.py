@@ -6,6 +6,7 @@ from datetime import datetime, timedelta
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
 from backend.database import get_db
 from backend.models import User, PasswordResetToken, EmailVerificationToken, Resume, Optimization, JobDescription
 from backend.config import APP_BASE_URL, JWT_SECRET, JWT_ALGORITHM
@@ -245,15 +246,36 @@ def request_verification(request: Request, user: User = Depends(get_current_user
 @limiter.limit("10/minute")
 def verify_email(request: Request, data: VerifyIn, db: Session = Depends(get_db)):
     th = _hash_token(data.token)
-    rec = db.query(EmailVerificationToken).filter(EmailVerificationToken.token_hash == th, EmailVerificationToken.used == False).first()
-    if not rec or rec.expires_at < datetime.utcnow():
+    # Atomic conditional consumption in a SINGLE transaction. Only one concurrent
+    # request can flip used False->True for a matching, unexpired token hash; every
+    # other request sees 0 affected rows. Token match + used=False + unexpired are
+    # all enforced in the UPDATE's WHERE clause (no read-then-write race).
+    try:
+        result = db.query(EmailVerificationToken).filter(
+            EmailVerificationToken.token_hash == th,
+            EmailVerificationToken.used == False,
+            EmailVerificationToken.expires_at > datetime.utcnow()
+        ).update({"used": True}, synchronize_session=False)
+    except SQLAlchemyError:
+        db.rollback()
         raise HTTPException(400, "Invalid or expired token")
-    u = db.query(User).filter(User.id == rec.user_id).first()
-    if not u:
+    if not result:
+        # No token row was successfully consumed -> invalid / expired / already used.
+        db.rollback()
+        raise HTTPException(400, "Invalid or expired token")
+    # We now hold the row; retrieve it to find the user (same transaction).
+    rec = db.query(EmailVerificationToken).filter(EmailVerificationToken.token_hash == th).first()
+    u = db.query(User).filter(User.id == rec.user_id).first() if rec and rec.user_id else None
+    if not rec or not u:
+        db.rollback()  # un-consume; nothing is committed
         raise HTTPException(400, "Invalid token")
+    # Set user verified in the SAME transaction as the token consumption.
     u.email_verified = True
-    rec.used = True
-    db.commit()
+    try:
+        db.commit()  # commits BOTH used=true and email_verified=true atomically
+    except SQLAlchemyError:
+        db.rollback()
+        raise HTTPException(400, "Invalid or expired token")
     return {"ok": True, "message": "Email verified."}
 
 

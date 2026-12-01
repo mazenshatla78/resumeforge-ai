@@ -25,12 +25,16 @@ init_db()
 import pytest
 from fastapi.testclient import TestClient
 from backend.main import app
+from backend.rate_limit import limiter
 
 
 @pytest.fixture(autouse=True)
 def _reset_db():
     Base.metadata.drop_all(bind=engine)
     Base.metadata.create_all(bind=engine)
+    # Reset rate-limiter state between tests so added verification tests
+    # don't trip per-minute limits in a full-suite run.
+    limiter.reset()
     yield
 
 
